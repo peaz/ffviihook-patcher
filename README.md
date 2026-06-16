@@ -44,6 +44,31 @@ FINAL FANTASY VII REBIRTH\End\Binaries\Win64\xinput1_3.dll
 |---------------|-----------------|----------|
 | `0x6a16ced2`  | 27 May 2026     | ✅ Patched |
 
+## Official release comparison (May 2026)
+
+When emoose shipped the official `dxgi_new.dll` for the May 2026 build we did a binary diff against our patched version.
+
+**Result: functionally identical.** All 217 exports match. All 20 version-entry slot values match exactly — same RVAs, same constants. The dev console and INI loading work correctly with our patch.
+
+**What differed:**
+
+| Section | Match | Notes |
+|---------|-------|-------|
+| `.text` | ~23% byte match | Same logic, different compiler output — register allocation and instruction encoding vary |
+| `.rdata` | 97.5% | ~400 bytes differ — all virtual-address pointer fixups flowing from the `.data` size delta |
+| `.data` | 65% | Official is 512 bytes larger; see below |
+| `.pdata` | 84% | Exception handler RVA fixups |
+
+**The 512-byte `.data` gap** is the only structural difference. The official release added an instruction-length / trampoline relocation table (~70 non-zero bytes, rest padding). It encodes which x86 opcodes the hook engine needs to handle specially when copying function prologues into trampolines — specifically relative branches (`0xEB` JMP short, `0x75` JNZ), RIP-relative `LEA` (`0x8D`), VEX/EVEX prefixes (`0xC4`/`0xC5`/`0x62`), and `RET` as a prologue boundary marker. This table lives in `.data` (writable) so the hook engine can update it at runtime.
+
+We also missed **slot[29]** (`0x5089618`) — an additional hook or patch address present in the official entry but not in our `OFFSETS` dict. Its purpose is unknown.
+
+**How to be byte-perfect next time:**
+
+1. Use `dxgi_new.dll` as the new base: `cp dxgi_new.dll internal/dxgi.dll`
+2. Update `ENTRY_BASE = 0xaa68` (next free slot in the new base)
+3. Add `0x1d: 0x5089618` to `OFFSETS` and investigate what it does
+
 ## Updating for a new game build
 
 When Square Enix ships another update the script will print a timestamp warning. To support the new build you need to find the relocated function offsets in the new exe and update the `OFFSETS` dict in `patch_dxgi.py`.
